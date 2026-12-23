@@ -16,15 +16,18 @@ from .synthetic import (
     SyntheticDataset, customer_mapping, generate_dataset,
     generate_readiness_scenario,
 )
+from .snapshot import SnapshotDiff, diff_snapshots, snapshot_report
 from .validator import generate_repair_plan, validate_rows
 
 __version__ = "0.1.0"
 
 __all__ = [
     "CoercionError", "DuplicateCandidate", "FieldSpec", "Issue", "IssueCode",
-    "SchemaMapping", "Severity", "SyntheticDataset", "ValidationReport",
-    "cluster_duplicates", "coerce_value", "customer_mapping", "evaluate",
+    "SchemaMapping", "Severity", "SnapshotDiff", "SyntheticDataset",
+    "ValidationReport",
+    "cluster_duplicates", "coerce_value", "customer_mapping",
+    "diff_snapshots", "evaluate",
     "find_duplicate_candidates", "generate_dataset", "generate_readiness_scenario",
     "generate_repair_plan", "is_missing", "levenshtein", "normalize_name",
-    "similarity", "validate_rows", "__version__",
+    "similarity", "snapshot_report", "validate_rows", "__version__",
 ]

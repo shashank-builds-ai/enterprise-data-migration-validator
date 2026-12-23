@@ -97,7 +97,7 @@ migration-validator demo                          # synthetic messy extract
 migration-validator evaluate                      # precision/recall by type
 migration-validator validate examples/sample_input.json
 migration-validator validate input.json --fail-if-not-ready   # CI gate, exit 1
-pytest                                            # 82 tests
+pytest                                            # 90 tests
 ```
 
 Python API:
@@ -115,6 +115,36 @@ Input JSON for `validate` is
 `{"mapping": {...}, "rows": [...], "reference_sets": {...}}` — see
 `examples/sample_input.json`. Mappings are plain data, so each customer
 entity (customers, orders, assets…) is a new mapping, not new code.
+
+## Run snapshots & regression gate
+
+Migrations re-run: the customer fixes defects, re-extracts, and the
+question becomes "what got fixed, what is new, did anything regress?"
+`snapshot_report` freezes a validation run into a small
+JSON-serialisable snapshot — issue identity is row + field + code,
+plus the readiness summary, and **no row payloads**, so snapshots are
+safe to commit next to a runbook. `diff_snapshots` splits two runs
+into new / resolved / persisting issues with a verdict: any *new
+blocking* issue (or a readiness drop) is `regressed`, even if other
+issues were fixed — a fresh cutover blocker is never hidden by
+progress elsewhere. `compare` exits 1 on regression, so CI can gate a
+re-extract exactly like the cutover gate.
+
+```bash
+migration-validator validate examples/sample_input.json \
+    --snapshot-out run-1.json --snapshot-label "first extract"
+# ... customer fixes defects, new extract arrives ...
+migration-validator validate new_extract.json --snapshot-out run-2.json
+migration-validator compare run-1.json run-2.json          # exit 1 if regressed
+migration-validator compare run-1.json run-2.json --format csv  # new-issue worklist
+```
+
+```python
+from migration_validator import diff_snapshots, snapshot_report
+diff = diff_snapshots(snapshot_report(before_report),
+                      snapshot_report(after_report))
+print(diff.verdict, diff.readiness_delta, len(diff.new_blocking))
+```
 
 ## Design choices
 
@@ -144,8 +174,9 @@ src/migration_validator/
   dedupe.py      blocking, Levenshtein/Jaccard similarity, clustering
   synthetic.py   seeded messy extract + injected-defect ground truth
   evaluation.py  precision/recall by defect type, readiness accuracy
-  cli.py         migration-validator demo|evaluate|validate (JSON)
-tests/           82 tests: coercion/models, validator, dedupe/synthetic/CLI
+  snapshot.py    run snapshots + regression-gate diff (new/resolved/persisting)
+  cli.py         migration-validator demo|evaluate|validate|compare (JSON/CSV)
+tests/           90 tests: coercion/models, validator, dedupe/synthetic/CLI, snapshot diff
 examples/        sample_input.json
 ```
 

@@ -1,4 +1,4 @@
-"""CLI: ``migration-validator demo|evaluate|validate`` (JSON output)."""
+"""CLI: ``migration-validator demo|evaluate|validate|compare`` (JSON output)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .evaluation import evaluate
 from .models import SchemaMapping
+from .snapshot import diff_snapshots, snapshot_report
 from .synthetic import generate_dataset
 from .validator import generate_repair_plan, validate_rows
 
@@ -47,8 +48,25 @@ def _cmd_validate(args: argparse.Namespace) -> int:
                                  max_issues=args.max_issues),
         "repair_plan": generate_repair_plan(report),
     }
+    if args.snapshot_out:
+        snapshot = snapshot_report(report, label=args.snapshot_label)
+        Path(args.snapshot_out).write_text(
+            json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+        payload["snapshot_written"] = args.snapshot_out
     _emit(payload)
     return 0 if report.ready_for_cutover or not args.fail_if_not_ready else 1
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    before = json.loads(Path(args.before).read_text(encoding="utf-8"))
+    after = json.loads(Path(args.after).read_text(encoding="utf-8"))
+    diff = diff_snapshots(before, after)
+    if args.format == "csv":
+        print(diff.new_issues_csv(), end="")
+    else:
+        _emit(diff.to_dict())
+    # Exit 1 on regression so CI can gate a re-extract on it.
+    return 1 if diff.verdict == "regressed" else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,7 +94,19 @@ def build_parser() -> argparse.ArgumentParser:
     val.add_argument("--max-issues", type=int, default=None)
     val.add_argument("--fail-if-not-ready", action="store_true",
                      help="exit 1 when the cutover gate fails (for CI)")
+    val.add_argument("--snapshot-out", default=None,
+                     help="also write a run snapshot JSON to this path")
+    val.add_argument("--snapshot-label", default="",
+                     help="label stored in the snapshot (e.g. extract date)")
     val.set_defaults(func=_cmd_validate)
+
+    cmp_ = sub.add_parser(
+        "compare", help="diff two run snapshots (exit 1 if regressed)")
+    cmp_.add_argument("before", help="earlier snapshot JSON")
+    cmp_.add_argument("after", help="later snapshot JSON")
+    cmp_.add_argument("--format", choices=("json", "csv"), default="json",
+                      help="csv = worklist of new issues only")
+    cmp_.set_defaults(func=_cmd_compare)
     return parser
 
 
